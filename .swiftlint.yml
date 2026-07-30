@@ -1,0 +1,71 @@
+# SwiftLint — статический анализ стиля и сложности (аналог Checkstyle/SpotBugs).
+# Установка:  brew install swiftlint
+# Проверка:   swiftlint            (из корня репозитория)
+# Автофиксы:  swiftlint --fix
+#
+# Роль — ЛИНТ (сложность, длины тел/файлов), не форматтер: форматирование держит
+# Apple swift-format по .swift-format (его же гоняет CI). Второго форматтера в
+# проекте нет намеренно.
+
+included:
+  - Sources
+  - Tests
+  - Plugins
+
+excluded:
+  - .build
+
+# Роль линтера — комплементарная форматтеру: он держит запятые и ширину строки,
+# линтер — сложность/длины/семантику. Поэтому глушим правила, которые дублируют
+# и КОНФЛИКТУЮТ с swift-format.
+disabled_rules:
+  # Ширину и висячие запятые держит swift-format (.swift-format, lineLength 110):
+  # SwiftLint здесь только столкнул бы линтер с форматтером лбами.
+  - line_length
+  - trailing_comma
+
+opt_in_rules:
+  - empty_count
+  - explicit_init
+  - first_where
+  - redundant_nil_coalescing
+  - toggle_bool
+  - unneeded_parentheses_in_closure_argument
+  - closure_spacing
+  - contains_over_first_not_nil
+  - sorted_first_last
+
+identifier_name:
+  min_length: 2
+  excluded: [id, ok, i, j, n]
+
+type_name:
+  min_length: 2
+
+large_tuple:
+  warning: 4
+  error: 6
+
+# Соглашение: у метода/инициализатора ВСЕГДА явная внешняя метка — никаких `_`,
+# глушащих имя аргумента (метод читается фразой: getBean(name:), record(greeting:)).
+# Исключение — оверрайды `SyntaxVisitor.visit(_:)` из SwiftSyntax: там `_` обязателен,
+# сменишь метку — и это уже не оверрайд; такие места глушатся построчно.
+custom_rules:
+  no_underscore_argument_label:
+    name: "Underscore Argument Label"
+    regex: '(func\s+\w+|\binit)\s*\(_\s+\w+:'
+    message: "Глушить метку через `_` нельзя — дать явную внешнюю метку."
+    severity: warning
+
+function_body_length:
+  warning: 60
+  error: 100
+
+type_body_length:
+  warning: 300
+  error: 450
+
+file_length:
+  warning: 400
+  error: 550
+  ignore_comment_only_lines: true
