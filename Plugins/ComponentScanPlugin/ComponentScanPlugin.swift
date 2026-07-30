@@ -2,7 +2,7 @@ import Foundation
 import PackagePlugin
 
 /// Build-плагин: на стадии сборки скармливает исходники всех библиотечных таргетов ПАКЕТА-ПОТРЕБИТЕЛЯ
-/// генератору `SparkAotProcessor` (тот через `SparkAot` ищет `@Component` и генерит `BeanScan`).
+/// генератору `SparkAot` (тот через `SparkAot` ищет `@Component` и генерит `BeanScan`).
 /// Наш аналог `@ComponentScan`: безопасной рантайм-рефлексии по типам в Swift нет (структуры невидимы
 /// ObjC-рантайму, скан секций метаданных ломает dead-code stripping), поэтому дискаверинг на
 /// компиляции. Истинный OCP: новый `@Component`-адаптер попадает в контейнер без правок реестра в
@@ -34,7 +34,7 @@ struct ComponentScanPlugin: BuildToolPlugin {
         }
 
         let output = context.pluginWorkDirectoryURL.appending(path: "BeanScan.generated.swift")
-        let generator = try context.tool(named: "SparkAotProcessor")
+        let generator = try context.tool(named: "SparkAotTool")
 
         return [
             .buildCommand(

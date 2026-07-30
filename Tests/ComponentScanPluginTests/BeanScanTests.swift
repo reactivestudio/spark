@@ -1,9 +1,9 @@
+import GreetingExample
 import Spark
-import SparkSample
 import Testing
 
 /// Сквозной тест ВСЕЙ петли фреймворка — единственное место, где `ComponentScanPlugin` реально
-/// работает: макросы-маркеры в `SparkSample` → скан плагином на сборке → генерат `BeanScan` →
+/// работает: макросы-маркеры в `GreetingExample` → скан плагином на сборке → генерат `BeanScan` →
 /// компиляция генерата в этот таргет → подъём контекста → резолв. Юнит-тесты `SparkAot` проверяют
 /// начинку скана, но не то, что сгенерированный код вообще СОБИРАЕТСЯ.
 ///
@@ -15,7 +15,7 @@ struct BeanScanTests {
     private func run() throws -> ConfigurableApplicationContext {
         try SparkApplication.run(
             environment: Environment(sources: [
-                DictionaryPropertySource(values: ["spark.sample.audience": Self.audience])
+                DictionaryPropertySource(values: ["greeting.audience": Self.audience])
             ]),
             definitions: BeanScan.definitions()
         )

@@ -161,12 +161,12 @@ struct ClassPathBeanDefinitionScannerTests {
         #expect(code.contains("{ context in Car(engine: try context.getBean(ofType: Engine.self)) }"))
     }
 
-    @Test("Генерат всегда импортит зонтик Spark — в нём BeanDefinitionHolder/BeanDefinition")
-    func generatesUmbrellaImport() {
+    @Test("Генерат всегда импортит Spark — в нём BeanDefinitionHolder/BeanDefinition")
+    func generatesFrameworkImport() {
         let code = BeanRegistrationsAotContribution()
             .generateCode(for: [], configurations: [], typeModules: [:])
 
-        // Зонтик, а не SparkBeans: таргету с плагином гарантирован ровно один модуль фреймворка.
+        // Модуль фреймворка ровно один, и это тот же, что таргет подключил ради стереотипов.
         #expect(code.contains("import Spark\n"))
     }
 
