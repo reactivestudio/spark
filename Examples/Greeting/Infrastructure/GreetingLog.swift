@@ -1,4 +1,4 @@
-import Spark
+import SparkIoC
 
 /// Контракт инфраструктуры: куда складывать сказанное.
 public protocol GreetingLog {

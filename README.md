@@ -38,8 +38,8 @@ ObjC-рантайму, скан секций метаданных ломает d
 
 Требования: Swift 6.1+, macOS 14 / iOS 17 / tvOS 17 / watchOS 10 / visionOS 1.
 
-**Шаг 1.** Подключить пакет и продукт `Spark` — это всё, что импортирует
-прикладной код:
+**Шаг 1.** Подключить пакет и продукт `SparkIoC` — это всё, что импортирует
+прикладной код (`SparkCore` он реэкспортит, второго импорта не нужно):
 
 ```swift
 // Package.swift
@@ -47,7 +47,7 @@ dependencies: [
     .package(url: "https://github.com/reactivestudio/spark", from: "0.1.0"),
 ],
 targets: [
-    .target(name: "App", dependencies: [.product(name: "Spark", package: "spark")]),
+    .target(name: "App", dependencies: [.product(name: "SparkIoC", package: "spark")]),
 ]
 ```
 
@@ -58,7 +58,7 @@ targets: [
 ```swift
 .target(
     name: "App",
-    dependencies: [.product(name: "Spark", package: "spark")],
+    dependencies: [.product(name: "SparkIoC", package: "spark")],
     plugins: [.plugin(name: "ComponentScanPlugin", package: "spark")]
 ),
 ```
@@ -66,7 +66,7 @@ targets: [
 **Шаг 3.** Пометить реализации стереотипом:
 
 ```swift
-import Spark
+import SparkIoC
 
 @Repository
 final class InMemoryUserStore: UserStore {
@@ -83,7 +83,7 @@ struct SignIn {
 в каталог сборки, но виден он как обычный тип:
 
 ```swift
-import Spark
+import SparkIoC
 
 let context = try SparkApplication.run(definitions: BeanScan.definitions())
 let signIn = try context.getBean(ofType: SignIn.self)
@@ -99,13 +99,13 @@ let signIn = try context.getBean(ofType: SignIn.self)
 
 ```swift
 targets: [
-    .target(name: "Setting", dependencies: [.product(name: "Spark", package: "spark")]),
-    .target(name: "Run", dependencies: ["Setting", .product(name: "Spark", package: "spark")]),
+    .target(name: "Setting", dependencies: [.product(name: "SparkIoC", package: "spark")]),
+    .target(name: "Run", dependencies: ["Setting", .product(name: "SparkIoC", package: "spark")]),
 
     // Корень композиции: он один применяет плагин и получает BeanScan.
     .target(
         name: "Bootstrap",
-        dependencies: ["Setting", "Run", .product(name: "Spark", package: "spark")],
+        dependencies: ["Setting", "Run", .product(name: "SparkIoC", package: "spark")],
         plugins: [.plugin(name: "ComponentScanPlugin", package: "spark")]
     ),
 ]
@@ -131,34 +131,51 @@ let context = try SparkApplication.run(environment: environment, definitions: Be
 
 ## Из чего состоит
 
-Модуль для прикладного кода **ровно один** — `Spark`: и контейнер, и стереотипы,
-и вход сборки. Внутри он разбит по папкам, повторяющим разрез Spring на
-артефакты, — но это разбиение для читателя, а не четыре модуля с четырьмя
-импортами.
+Дерево каталогов держит замысел, имена модулей — то, что умеет Swift:
 
-| Папка в `Spark` | Spring | Что внутри |
+```
+Sources/Spark/
+  Core/           → SparkCore        — окружение и свойства; про бины не знает
+  IoC/
+    Runtime/      → SparkIoC         — контейнер и стереотипы
+    Macros/       → SparkIoCMacros   — реализация макросов
+    Aot/          → SparkIoCAot      — скан исходников и кодоген BeanScan
+    AotTool/      → SparkIoCAotTool  — запускалка для плагина, один файл
+Plugins/
+  ComponentScanPlugin/                — наш @ComponentScan на этапе сборки
+```
+
+Прикладной код импортирует **один модуль** — `SparkIoC`. `SparkCore` он
+реэкспортит: контейнер регистрирует окружение бином и внедряет его в
+конструкторы, так что типы ядра нужны с первого шага. Обратное неверно
+намеренно — ядро отдельным продуктом, чтобы библиотеке, которой хватает чтения
+настроек, не тащить контейнер (та же причина, по которой в Spring отдельный
+артефакт `spring-core`).
+
+Внутри `SparkIoC` папки повторяют разрез Spring — но это границы ролей, а не
+модулей:
+
+| Папка | Spring | Что внутри |
 |---|---|---|
-| `Core/` | `spring-core` | `Environment`, `PropertySource`, `PropertyResolver`, `AliasRegistry`. |
 | `Beans/` | `spring-beans` | `BeanFactory`, `ListableBeanFactory`, `BeanDefinition`, `Scope`, `DefaultListableBeanFactory`, `BeansException`, `DisposableBean`. |
 | `Context/` | `spring-context` | `ApplicationContext`, `AnnotationConfigApplicationContext`. |
 | `Boot/` | `spring-boot` | `SparkApplication.run` — вход сборки; дом будущей автоконфигурации. |
 | `Stereotype/` | — | `@Component` и специализации по слоям, `@Configuration`/`@Bean`, `@Primary`/`@Lazy`/`@Autowired`. |
 
-Остальные таргеты пакета прикладной код не импортирует — они существуют потому,
-что SwiftPM иначе не умеет: макросам нужен `.macro`-таргет, build-плагину —
-исполняемый инструмент, плагину — `.plugin`-таргет.
+Три таргета внутри `IoC/` прикладной код не импортирует: они существуют потому,
+что SwiftPM иначе не умеет (макросам нужен `.macro`-таргет, плагину —
+`.plugin`-таргет и исполняемый инструмент). `Aot` отдельным модулем ещё и по
+второй причине: он тянет SwiftSyntax, и слитый с контейнером утащил бы его в
+бинарь каждого приложения.
 
-| Таргет | Spring | Зачем |
-|---|---|---|
-| `SparkMacros` | — | Реализация макросов (компилятор-плагин на SwiftSyntax). |
-| `SparkAot` | `spring-*-aot` | Скан `@Component` по исходникам и кодоген `BeanScan`. |
-| `SparkAotTool` | — | Запускалка `SparkAot` для плагина, один файл. |
-| `ComponentScanPlugin` | `@ComponentScan` | Build-плагин: скармливает исходники генератору. |
+**Почему не `Spark/Core` в именах.** Сабмодулей в Swift нет: `import Spark.Core`
+не существует ни в каком виде, имя модуля — один плоский идентификатор, и он
+**глобален в графе зависимостей**. Модуль `Core` означал бы, что у потребителя
+`import Core` конфликтует с любым другим `Core` в дереве, и развести их нечем.
+Поэтому вложенность живёт в путях, а в именах остаётся префикс.
 
-Префикс `Spark` тут не украшение: имена модулей в Swift **глобальны в графе
-зависимостей**, своего неймспейса у пакета нет. Модуль `Core` в библиотеке
-означал бы, что у потребителя `import Core` конфликтует с любым другим `Core` в
-дереве зависимостей — и разрулить это нечем.
+**Следующий модуль** фреймворка встаёт тем же приёмом: каталог
+`Sources/Spark/Data/`, модуль `SparkData`, зависимость на `SparkCore`.
 
 ## Как это выглядит
 
@@ -166,7 +183,7 @@ let context = try SparkApplication.run(environment: environment, definitions: Be
 строит сам:
 
 ```swift
-import Spark
+import SparkIoC
 
 public protocol GreetingPolicy {
     func salutation(for name: String) -> String
@@ -216,7 +233,7 @@ public struct GreetingConfiguration {
 Корень композиции — единственное место, которое трогает контейнер:
 
 ```swift
-import Spark
+import SparkIoC
 
 @MainActor
 public enum MyApplication {
@@ -282,7 +299,7 @@ public enum MyApplication {
   рефлексией). Правило: **объявляй в возврате тот тип, по которому резолвишь**.
 - **Плагин сканит пакет, к которому применён** — не его зависимости. Бины из
   чужого пакета в `BeanScan` не попадут.
-- **Таргет с плагином обязан зависеть от продукта `Spark`**: генерат пишет
+- **Таргет с плагином обязан зависеть от продукта `SparkIoC`**: генерат пишет
   `import Spark`.
 - **Скан берёт только библиотечные таргеты** (`kind == .generic`): тестовые
   `@Component` в реестр не утекают.
@@ -305,5 +322,5 @@ swift format lint --strict --recursive Sources Tests Plugins Examples Package.sw
 
 Сквозной `ComponentScanPluginTests` — единственный тест, где плагин реально
 отрабатывает: макросы → скан на сборке → генерат `BeanScan` → его компиляция →
-подъём контекста → резолв. Юнит-тесты `SparkAot` проверяют начинку скана, но не
+подъём контекста → резолв. Юнит-тесты `SparkIoCAot` проверяют начинку скана, но не
 то, что сгенерированный код собирается.

@@ -2,7 +2,7 @@ import Foundation
 import PackagePlugin
 
 /// Build-плагин: на стадии сборки скармливает исходники всех библиотечных таргетов ПАКЕТА-ПОТРЕБИТЕЛЯ
-/// генератору `SparkAot` (тот через `SparkAot` ищет `@Component` и генерит `BeanScan`).
+/// генератору `SparkIoCAotTool` (тот через `SparkIoCAot` ищет `@Component` и генерит `BeanScan`).
 /// Наш аналог `@ComponentScan`: безопасной рантайм-рефлексии по типам в Swift нет (структуры невидимы
 /// ObjC-рантайму, скан секций метаданных ломает dead-code stripping), поэтому дискаверинг на
 /// компиляции. Истинный OCP: новый `@Component`-адаптер попадает в контейнер без правок реестра в
@@ -14,8 +14,8 @@ import PackagePlugin
 /// Берём только библиотечные таргеты (`.generic`): тесты и исполняемые исключены, чтобы
 /// тестовые `@Component`-типы (приватные, из bootstrap не видны) не утекли в реестр.
 ///
-/// Таргет, к которому применён плагин, ОБЯЗАН зависеть от продукта `Spark`: генерат пишет
-/// `import Spark` ради `BeanDefinitionHolder`/`BeanDefinition`.
+/// Таргет, к которому применён плагин, ОБЯЗАН зависеть от продукта `SparkIoC`: генерат пишет
+/// `import SparkIoC` ради `BeanDefinitionHolder`/`BeanDefinition`.
 @main
 struct ComponentScanPlugin: BuildToolPlugin {
     func createBuildCommands(context: PluginContext, target: Target) async throws -> [Command] {
@@ -34,7 +34,7 @@ struct ComponentScanPlugin: BuildToolPlugin {
         }
 
         let output = context.pluginWorkDirectoryURL.appending(path: "BeanScan.generated.swift")
-        let generator = try context.tool(named: "SparkAotTool")
+        let generator = try context.tool(named: "SparkIoCAotTool")
 
         return [
             .buildCommand(
