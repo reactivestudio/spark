@@ -29,7 +29,7 @@ jobs:
           restore-keys: spm-${{ runner.os }}-
 
       - name: Проверить форматирование
-        run: swift format lint --strict --recursive Sources Tests Plugins
+        run: swift format lint --strict --recursive Sources Tests Plugins Examples Package.swift
 
       # Линт комплементарен форматтеру: сложность/длины/семантика (.swiftlint.yml),
       # а не форматирование. swiftlint на образе macos не предустановлен — ставим

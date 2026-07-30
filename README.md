@@ -34,34 +34,71 @@ ObjC-рантайму, скан секций метаданных ломает d
   расползается по графу зависимостей: не-`@MainActor` бин с `@MainActor`-зависимостью
   тоже уходит из преинстанциации — иначе процесс падал бы трапом, а не ошибкой.
 
-## Модули
-
-Разрез повторяет разрез Spring на артефакты — не «слои приложения», а модули со
-своей причиной меняться. Границу сторожит компилятор.
-
-| Модуль | Spring | Что внутри |
-|---|---|---|
-| `SparkCore` | `spring-core` | `Environment`, `PropertySource`, `PropertyResolver`, `AliasRegistry`. Про бины не знает. |
-| `SparkBeans` | `spring-beans` | `BeanFactory`, `ListableBeanFactory`, `BeanDefinition`, `Scope`, `DefaultListableBeanFactory`, `BeansException`, `DisposableBean`. |
-| `SparkContext` | `spring-context` | `ApplicationContext`, `AnnotationConfigApplicationContext` и стереотипы (`@Component` и специализации по слоям, `@Configuration`/`@Bean`, `@Primary`/`@Lazy`/`@Autowired`). |
-| `SparkBoot` | `spring-boot` | `SparkApplication.run` — вход сборки; дом будущей автоконфигурации. |
-| `Spark` | — | Зонтик: `@_exported` реэкспорт четвёрки выше. Один импорт для прикладного кода. |
-| `SparkMacros` | — | Реализация макросов (компилятор-плагин на SwiftSyntax). |
-| `SparkAot` | `spring-*-aot` | Скан `@Component` по исходникам и кодоген `BeanScan`. |
-| `ComponentScanPlugin` | `@ComponentScan` | Build-плагин: скармливает исходники генератору. |
-
-Новый модуль (`spark-data`, `spark-web`, …) заводится **своим таргетом и своим
-продуктом** рядом с этими. Зонтик `Spark` его не включает: зонтик — это ядро, а
-не «всё сразу».
-
 ## Установка
 
+Требования: Swift 6.1+, macOS 14 / iOS 17 / tvOS 17 / watchOS 10 / visionOS 1.
+
+**Шаг 1.** Подключить пакет и продукт `Spark` — это всё, что импортирует
+прикладной код:
+
 ```swift
+// Package.swift
 dependencies: [
     .package(url: "https://github.com/reactivestudio/spark", from: "0.1.0"),
 ],
 targets: [
-    // Контексты приложения: им нужны только стереотипы.
+    .target(name: "App", dependencies: [.product(name: "Spark", package: "spark")]),
+]
+```
+
+**Шаг 2.** Применить `ComponentScanPlugin` к таргету, где живёт корень
+композиции. Плагин сканит **весь пакет** и кладёт туда `BeanScan` — поэтому
+применяется он ровно к одному таргету, а не ко всем:
+
+```swift
+.target(
+    name: "App",
+    dependencies: [.product(name: "Spark", package: "spark")],
+    plugins: [.plugin(name: "ComponentScanPlugin", package: "spark")]
+),
+```
+
+**Шаг 3.** Пометить реализации стереотипом:
+
+```swift
+import Spark
+
+@Repository
+final class InMemoryUserStore: UserStore {
+    init() {}
+}
+
+@UseCase
+struct SignIn {
+    init(users: UserStore) { /* … */ }
+}
+```
+
+**Шаг 4.** Поднять контекст. `BeanScan` в исходниках не лежит — его пишет плагин
+в каталог сборки, но виден он как обычный тип:
+
+```swift
+import Spark
+
+let context = try SparkApplication.run(definitions: BeanScan.definitions())
+let signIn = try context.getBean(ofType: SignIn.self)
+```
+
+Всё. Новый `@Component` попадает в контейнер сам — реестр править не нужно.
+
+<details>
+<summary>Многотаргетный проект</summary>
+
+Плагин применяется к корню композиции, а он обязан видеть все таргеты, где есть
+бины, — иначе сгенерированный `BeanScan` не скомпилируется:
+
+```swift
+targets: [
     .target(name: "Setting", dependencies: [.product(name: "Spark", package: "spark")]),
     .target(name: "Run", dependencies: ["Setting", .product(name: "Spark", package: "spark")]),
 
@@ -74,9 +111,54 @@ targets: [
 ]
 ```
 
-Требования: Swift 6.1+, macOS 14 / iOS 17 / tvOS 17 / watchOS 10 / visionOS 1.
-CI проверяет macOS; остальные платформы объявлены по исходникам — кода,
-завязанного на платформу, в пакете нет.
+</details>
+
+<details>
+<summary>Настройки из окружения</summary>
+
+```swift
+let environment = Environment(sources: [
+    DictionaryPropertySource(values: ["app.audience": "World"]),
+    EnvironmentVariablesPropertySource(),
+])
+let context = try SparkApplication.run(environment: environment, definitions: BeanScan.definitions())
+```
+
+Источники опрашиваются по порядку, первый не-`nil` побеждает. Само окружение
+регистрируется бином `environment` — его можно внедрять в конструктор.
+
+</details>
+
+## Из чего состоит
+
+Модуль для прикладного кода **ровно один** — `Spark`: и контейнер, и стереотипы,
+и вход сборки. Внутри он разбит по папкам, повторяющим разрез Spring на
+артефакты, — но это разбиение для читателя, а не четыре модуля с четырьмя
+импортами.
+
+| Папка в `Spark` | Spring | Что внутри |
+|---|---|---|
+| `Core/` | `spring-core` | `Environment`, `PropertySource`, `PropertyResolver`, `AliasRegistry`. |
+| `Beans/` | `spring-beans` | `BeanFactory`, `ListableBeanFactory`, `BeanDefinition`, `Scope`, `DefaultListableBeanFactory`, `BeansException`, `DisposableBean`. |
+| `Context/` | `spring-context` | `ApplicationContext`, `AnnotationConfigApplicationContext`. |
+| `Boot/` | `spring-boot` | `SparkApplication.run` — вход сборки; дом будущей автоконфигурации. |
+| `Stereotype/` | — | `@Component` и специализации по слоям, `@Configuration`/`@Bean`, `@Primary`/`@Lazy`/`@Autowired`. |
+
+Остальные таргеты пакета прикладной код не импортирует — они существуют потому,
+что SwiftPM иначе не умеет: макросам нужен `.macro`-таргет, build-плагину —
+исполняемый инструмент, плагину — `.plugin`-таргет.
+
+| Таргет | Spring | Зачем |
+|---|---|---|
+| `SparkMacros` | — | Реализация макросов (компилятор-плагин на SwiftSyntax). |
+| `SparkAot` | `spring-*-aot` | Скан `@Component` по исходникам и кодоген `BeanScan`. |
+| `SparkAotTool` | — | Запускалка `SparkAot` для плагина, один файл. |
+| `ComponentScanPlugin` | `@ComponentScan` | Build-плагин: скармливает исходники генератору. |
+
+Префикс `Spark` тут не украшение: имена модулей в Swift **глобальны в графе
+зависимостей**, своего неймспейса у пакета нет. Модуль `Core` в библиотеке
+означал бы, что у потребителя `import Core` конфликтует с любым другим `Core` в
+дереве зависимостей — и разрулить это нечем.
 
 ## Как это выглядит
 
@@ -121,7 +203,7 @@ public struct Greet {
 
 ```swift
 @Configuration
-public struct SampleConfiguration {
+public struct GreetingConfiguration {
     public init() {}
 
     @Bean
@@ -156,8 +238,8 @@ public enum MyApplication {
 
 `BeanScan` объявлен не в исходниках — его пишет плагин в каталог сборки.
 
-Живой пример целиком — таргет `Sources/SparkSample` (он же фикстура сквозного
-теста): интерфейс с двумя реализациями и `@Primary`, коллекционное внедрение,
+Живой пример целиком — `Examples/Greeting` (он же фикстура сквозного теста):
+интерфейс с двумя реализациями и `@Primary`, коллекционное внедрение,
 `@Configuration` с `@Bean` от окружения, `@Repository`-адаптер с `DisposableBean`
 и `@MainActor`-стор.
 
@@ -218,7 +300,7 @@ swift test
 ```
 
 ```sh
-swift format lint --strict --recursive Sources Tests Plugins && swiftlint lint --strict
+swift format lint --strict --recursive Sources Tests Plugins Examples Package.swift && swiftlint lint --strict
 ```
 
 Сквозной `ComponentScanPluginTests` — единственный тест, где плагин реально

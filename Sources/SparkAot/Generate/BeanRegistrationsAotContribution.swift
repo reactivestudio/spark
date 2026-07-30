@@ -10,12 +10,11 @@
 /// неоднозначность, а импорты остаются честными. Чего скан не знает (Foundation, stdlib, вложенные
 /// `Foo.Bar`) — оставляем как есть.
 public struct BeanRegistrationsAotContribution {
-    /// Зонтик фреймворка, который генерат импортирует всегда: он несёт
-    /// `BeanDefinitionHolder`/`BeanDefinition` и фабрику для supplier'ов. Именно ЗОНТИК, а не
-    /// `SparkBeans`: таргету, к которому применён плагин, гарантирован ровно один модуль — тот, что
-    /// он подключил ради стереотипов. Отсюда правило для потребителя: применил `ComponentScanPlugin`
-    /// — зависишь от продукта `Spark`.
-    private static let umbrellaModule = "Spark"
+    /// Модуль фреймворка, который генерат импортирует всегда: он несёт
+    /// `BeanDefinitionHolder`/`BeanDefinition` и фабрику для supplier'ов. Модуль ровно один, и это
+    /// тот же, что таргет подключил ради стереотипов, — гадать не о чем. Отсюда правило для
+    /// потребителя: применил `ComponentScanPlugin` — зависишь от продукта `Spark`.
+    private static let frameworkModule = "Spark"
 
     public init() {}
 
@@ -56,7 +55,7 @@ public struct BeanRegistrationsAotContribution {
             """
     }
 
-    /// Foundation (supplier'ы ссылаются на её типы напрямую) и зонтик `Spark` (несёт
+    /// Foundation (supplier'ы ссылаются на её типы напрямую) и `Spark` (несёт
     /// `BeanDefinitionHolder`/`BeanDefinition`/фабрику) — всегда; плюс модуль каждого бина, модуль
     /// каждого типа, помянутого в `targetTypes`/зависимостях, и модуль каждого `@Configuration`
     /// (генерат зовёт его `Тип().definitions()`).
@@ -65,7 +64,7 @@ public struct BeanRegistrationsAotContribution {
         configurations: [ScannedConfiguration],
         typeModules: [String: String]
     ) -> String {
-        var modules: Set<String> = ["Foundation", Self.umbrellaModule]
+        var modules: Set<String> = ["Foundation", Self.frameworkModule]
         for bean in beans {
             modules.insert(bean.module)
             let mentioned = bean.targetTypes + bean.dependencies.map(\.type)
