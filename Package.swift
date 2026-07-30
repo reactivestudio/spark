@@ -6,11 +6,17 @@ import PackageDescription
 //
 // Дерево каталогов держит замысел, а имена модулей — то, что вообще умеет Swift:
 //
-//   Sources/Spark/Core/          → SparkCore   : окружение и свойства, реестр псевдонимов
-//   Sources/Spark/IoC/Runtime/   → SparkIoC    : контейнер и стереотипы
-//   Sources/Spark/IoC/Macros/    → SparkIoCMacros
-//   Sources/Spark/IoC/Aot/       → SparkIoCAot
-//   Sources/Spark/IoC/AotTool/   → SparkIoCAotTool
+//   Sources/Spark/Core/            → SparkCore   : окружение и свойства, реестр псевдонимов
+//   Sources/Spark/IoC/Runtime/     → SparkIoC    : контейнер и стереотипы
+//   Sources/Spark/IoC/Aot/Macros/  → SparkIoCMacros
+//   Sources/Spark/IoC/Aot/Engine/  → SparkIoCAot
+//   Sources/Spark/IoC/Aot/Tool/    → SparkIoCAotTool
+//
+// Разрез внутри IoC — по времени жизни кода: `Runtime/` уезжает в бинарь приложения, `Aot/` живёт
+// только на сборке. Макросы лежат в `Aot/` именно поэтому: они делают то же, что и скан — считают
+// код заранее, чтобы в рантайме не понадобилась рефлексия, которой в Swift и нет. Каждый каталог
+// под `Aot/` — ровно один таргет, и это не вкусовщина: макросы обязаны быть `.macro`, движок —
+// библиотекой (его видят тесты), запускалка — исполняемым таргетом.
 //
 // Имена плоские не по лени: сабмодулей в Swift нет, `import Spark.Core` не существует ни в каком
 // виде — имя модуля это один идентификатор, и он ГЛОБАЛЕН в графе зависимостей. Поэтому вложенность
@@ -59,8 +65,8 @@ let package = Package(
         ),
 
         // Реализация макросов. Компилятор гоняет её как плагин на этапе сборки; разворачивает только
-        // @Configuration, остальные стереотипы — чистые маркеры для скана. Лежит внутри IoC, потому
-        // что обслуживает его стереотипы, а не фреймворк вообще.
+        // @Configuration, остальные стереотипы — чистые маркеры для скана. Объявления макросов при
+        // этом живут в Runtime/Stereotype: это публичный API, его видит прикладной код.
         .macro(
             name: "SparkIoCMacros",
             dependencies: [
@@ -68,19 +74,19 @@ let package = Package(
                 .product(name: "SwiftSyntaxMacros", package: "swift-syntax"),
                 .product(name: "SwiftCompilerPlugin", package: "swift-syntax"),
             ],
-            path: "Sources/Spark/IoC/Macros"
+            path: "Sources/Spark/IoC/Aot/Macros"
         ),
 
-        // Скан «класспаса» и кодоген BeanScan — вся логика AOT в одном таргете, разложенная внутри
-        // по папкам (`Scan`/`Generate`/`Model`). Каталогом внутри IoC, но модулем отдельно: он тянет
-        // SwiftSyntax, и слитый с контейнером утащил бы его в бинарь каждого приложения.
+        // Движок AOT: скан «класспаса» и кодоген BeanScan, разложенные внутри по папкам
+        // (`Scan`/`Generate`/`Model`). Модулем отдельно от контейнера: он тянет SwiftSyntax, и
+        // слитый с ним утащил бы парсер в бинарь каждого приложения.
         .target(
             name: "SparkIoCAot",
             dependencies: [
                 .product(name: "SwiftSyntax", package: "swift-syntax"),
                 .product(name: "SwiftParser", package: "swift-syntax"),
             ],
-            path: "Sources/Spark/IoC/Aot"
+            path: "Sources/Spark/IoC/Aot/Engine"
         ),
 
         // Запускалка для плагина, ровно один файл: прочитать аргументы → SparkIoCAot → записать.
@@ -90,7 +96,7 @@ let package = Package(
         .executableTarget(
             name: "SparkIoCAotTool",
             dependencies: ["SparkIoCAot"],
-            path: "Sources/Spark/IoC/AotTool"
+            path: "Sources/Spark/IoC/Aot/Tool"
         ),
 
         // Build-плагин: скармливает генератору исходники всех библиотечных таргетов пакета, тот ищет
