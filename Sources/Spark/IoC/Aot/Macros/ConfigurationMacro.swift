@@ -20,7 +20,7 @@ public enum ConfigurationMacro: ExtensionMacro {
             .filter(isBean)
             .compactMap(definition)
             .joined(separator: ",\n")
-        let prefix = declaration.extensionMemberAccessPrefix
+        let prefix = AccessPrefix.forExtensionMember(of: declaration)
 
         let generated: DeclSyntax = """
             extension \(raw: type.trimmedDescription) {
